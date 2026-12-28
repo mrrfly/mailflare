@@ -99,6 +99,8 @@ export const domains = sqliteTable(
 		routingEnabled: bool("routing_enabled").notNull().default(false),
 		/** The operator skipped adding/checking DNS; set until they confirm the records exist. */
 		dnsSkipped: bool("dns_skipped").notNull().default(false),
+		/** An admin chose to ignore an incomplete DNS/verification state: the inbox reminder stays quiet for this domain. */
+		dnsCheckIgnored: bool("dns_check_ignored").notNull().default(false),
 		/** Added by a user's "Send as" address on a domain this installation only sends for: no mailboxes, no receiving. */
 		sendAs: bool("send_as").notNull().default(false),
 		createdAt: timestamp("created_at")
@@ -1671,6 +1673,47 @@ export const webauthnChallenges = sqliteTable(
 );
 
 /**
+ * One OIDC sign-in, link or hand-off ticket in flight. Single-use, bound to a browser cookie; for a ticket,
+ * `state_hash` holds the SHA-256 of the ticket and the nonce and verifier are null.
+ */
+export const oidcAttempts = sqliteTable(
+	"oidc_attempts",
+	{
+		id: text("id").primaryKey(),
+		stateHash: text("state_hash").notNull().unique(),
+		purpose: text("purpose", { enum: ["login", "link", "ticket", "setup", "setup_link"] }).notNull(),
+		nonceHash: text("nonce_hash"),
+		codeVerifier: text("code_verifier"),
+		userId: text("user_id").references(() => users.id, { onDelete: "cascade" }),
+		bindingHash: text("binding_hash").notNull(),
+		expiresAt: timestamp("expires_at").notNull(),
+		usedAt: timestamp("used_at"),
+		createdAt: timestamp("created_at")
+			.notNull()
+			.$defaultFn(() => new Date()),
+	},
+	(t) => [index("oidc_attempts_user_idx").on(t.userId), index("oidc_attempts_expires_idx").on(t.expiresAt)],
+);
+
+/** An account's link to one identity at an OIDC issuer; a login finds the user by (issuer, subject) only. */
+export const userIdentities = sqliteTable(
+	"user_identities",
+	{
+		id: text("id").primaryKey(),
+		issuer: text("issuer").notNull(),
+		subject: text("subject").notNull(),
+		userId: text("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		createdAt: timestamp("created_at")
+			.notNull()
+			.$defaultFn(() => new Date()),
+		lastLoginAt: timestamp("last_login_at"),
+	},
+	(t) => [uniqueIndex("user_identities_subject_idx").on(t.issuer, t.subject), uniqueIndex("user_identities_user_issuer_idx").on(t.userId, t.issuer)],
+);
+
+/**
  * A short-lived, single-use permission to enrol a passkey. Created for the
  * first-run passkey account, a recovery-code flow, or an administrator who
  * sends a recovery link. Never a session: it may only reach enrolment routes.
@@ -1825,7 +1868,7 @@ export const licenseSettings = sqliteTable("license_settings", {
 	instanceId: text("instance_id").notNull().unique(),
 	instanceUrl: text("instance_url"),
 	licenseKeyHash: text("license_key_hash"),
-	plan: text("plan", { enum: ["community", "pro", "team"] }).notNull().default("community"),
+	plan: text("plan", { enum: ["community", "pro", "team", "business"] }).notNull().default("community"),
 	state: text("state", { enum: ["inactive", "active", "invalid", "expired", "deactivated"] })
 		.notNull()
 		.default("inactive"),
@@ -2167,4 +2210,6 @@ export const schema = {
 	agentSendApprovals,
 	mcpKeyMailboxes,
 	importJobs,
+	oidcAttempts,
+	userIdentities,
 };

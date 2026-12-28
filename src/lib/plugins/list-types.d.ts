@@ -46,12 +46,14 @@ export type CatalogPlugin = {
 	package?: string;
 	/** Only for `kind: "app"`. */
 	app?: AppEntry;
-	/** Apps only: tables this app owns (its migrations create them, "Remove data" drops them). */
+	/** Persistent tables owned by this plugin and created by its migrations. */
 	tables?: string[];
-	/** Apps only: columns that hold object-storage keys, so a backup can record the files this app refers to. */
+	/** Columns that hold object-storage keys so a backup can record the files the plugin refers to. */
 	files?: { table: string; column: string }[];
 	/** Plugin SDK range this plugin works with. */
 	sdk?: string;
+	/** Every id this plugin had before (`mailflare.oldNames`). */
+	oldNames?: string[];
 	/** Where the plugin's releases are published (`owner/repository`). */
 	repository?: string;
 	/** The plugin imports nothing from core or another app (enforced by the resolver). */
@@ -67,7 +69,7 @@ export type CatalogPlugin = {
 /** An address Mailflare itself serves: a page, an API route or a file in `public`. Written by the resolver so Admin can tell what is taken. */
 export type CoreAddress = { segments: string[]; catchAll: boolean; file: string; owner?: string };
 
-export type PluginCatalog = { buildId: string; coreVersion: string; /** The GitHub account that holds plugins named without an owner. */ organization?: string; preset: string | null; /** The app an account opens first (`entry` in `mailflare.config.json`). */ entry?: string; /** What Mailflare serves itself: `pages` by browser address, `api` by address below /api. */ coreAddresses?: { pages: CoreAddress[]; api: CoreAddress[] }; included: string[]; available: CatalogPlugin[] };
+export type PluginCatalog = { buildId: string; coreVersion: string; /** The GitHub account that holds plugins named without an owner. */ organization?: string; preset: string | null; /** The app an account opens first (`entry` in `mailflare.config.json`). */ entry?: string; /** What Mailflare serves itself: `pages` by browser address, `api` by address below /api. */ coreAddresses?: { pages: CoreAddress[]; api: CoreAddress[] }; included: string[]; available: CatalogPlugin[]; /** Tables outside the core schema, in restore order. */ pluginTableOrder?: string[] };
 
 export type PluginUsage = { used: boolean; reason: string | null };
 
@@ -84,9 +86,28 @@ export type PluginSyncStatus = {
 	checkedAt: string | null;
 };
 
+/** Where the last change to the plugin list stands (Admin → System). */
+export type PluginSaveStatus = {
+	/** `running`: the GitHub Action is working. `deploying`: it pushed, the new build is not live yet. `failed`: it did not push. `manual`: nothing can push from here, `listFile` is the file to copy. */
+	state: "running" | "deploying" | "failed" | "manual" | "done";
+	at: string;
+	summary: string[];
+	runUrl: string | null;
+	detail: string | null;
+	listFile: string | null;
+	setIds: string[];
+	removeIds: string[];
+	/** When "Undo this change" becomes available (a deploy that has not come by then may be broken), else null. */
+	undoAvailableAt: string | null;
+	/** Data the admin asked to delete that was kept. Only with `state: "done"` or after a partial clean-up. */
+	keptData: string[];
+};
+
 export type PluginOverview = {
 	buildId: string;
 	sync: PluginSyncStatus;
+	/** The last save, while its build is not live; null otherwise. */
+	save: PluginSaveStatus | null;
 	plugins: (CatalogPlugin & {
 		inBuild: boolean;
 		/** Settings this plugin still lacks; empty when nothing is known to be missing. */

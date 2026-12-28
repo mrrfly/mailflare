@@ -1,8 +1,8 @@
 "use client";
 
-import { mobilePrimaryActionClass } from "@/components/page-header-utils";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
+import toast from "react-hot-toast";
 import { useLanguage } from "@/components/language-provider";
 import { Button } from "@/components/ui/button";
 import { alertDialog, confirmDestructive } from "@/components/ui/confirm-dialog";
@@ -33,6 +33,7 @@ import { StepUpDialog } from "@/components/settings/step-up-dialog";
 import { useSecurityStatus } from "@/components/settings/security-status-store";
 import { Select } from "@/components/ui/select";
 import { pluginProviders, useMailProviders } from "./use-mail-providers";
+import { PageHeader } from "@/design-system";
 
 export default function DomainsPage() {
   const { t } = useLanguage();
@@ -139,6 +140,13 @@ export default function DomainsPage() {
       setRemoveTarget(null);
       qc.invalidateQueries({ queryKey: ["domains"] });
     },
+    onError: (error) => void alertDialog(error.message),
+  });
+
+  const ignoreCheck = useMutation({
+    mutationFn: ({ domain, ignored }: { domain: Domain; ignored: boolean }) => requestJson(`/api/domains/${domain.id}`, "PATCH", { dnsCheckIgnored: ignored }),
+    onSuccess: (_, { ignored }) => toast.success(t(ignored ? "domains.checkIgnored" : "domains.checkNotIgnored")),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["domains"] }),
     onError: (error) => void alertDialog(error.message),
   });
 
@@ -379,20 +387,9 @@ export default function DomainsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl md:text-3xl font-medium">{t("domains.title")}</h1>
-          <p className="mt-1 text-sm text-neutral-500">
-            {platform.runtime === "vercel" && !managesDns
-              ? t("domains.addDescriptionServer")
-              : managesDns
-                ? t("domains.descriptionManaged")
-                : t("domains.descriptionManual")}
-          </p>
-        </div>
-        <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+      <PageHeader title={t("domains.title")} description={t("domains.pageDescription")} primaryAction={<><Dialog open={createOpen} onOpenChange={setCreateOpen}>
           <DialogTrigger asChild>
-            <Button className={mobilePrimaryActionClass}>
+            <Button>
               <Plus className="h-4 w-4" />
               {t("domains.new")}
             </Button>
@@ -536,8 +533,7 @@ export default function DomainsPage() {
               </Button>
             </div>
           </DialogContent>
-        </Dialog>
-      </div>
+        </Dialog></>} />
       <section className="space-y-3">
         {/* <div className="flex items-center justify-between">
 					<span className="text-sm text-neutral-500">{(data?.domains ?? []).length} total</span>
@@ -584,6 +580,7 @@ export default function DomainsPage() {
                 removing={remove.isPending || keep.isPending}
                 onRemove={setRemoveTarget}
                 onKeep={keep.mutate}
+                onIgnoreCheck={(domain, ignored) => ignoreCheck.mutate({ domain, ignored })}
               />
             );
           })}
